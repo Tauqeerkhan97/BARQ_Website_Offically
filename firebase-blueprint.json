@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "AdminAllowlistEntry": {
+      "title": "AdminAllowlistEntry",
+      "description": "Email granted admin access by Superadmin tauqeer4779khan@gmail.com.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160, "pattern": "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "addedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile for riders, drivers, and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "role": { "type": "string", "enum": ["rider", "driver", "admin"] },
+        "language": { "type": "string", "enum": ["en", "ur"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "mobile", "role", "language", "createdAt", "updatedAt"]
+    },
+    "Area": {
+      "title": "Area",
+      "description": "District Mansehra canonical area with aliases, tehsil verification, and split metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "tehsil": { "type": "string", "enum": ["Mansehra", "Baffa Pakhal", "Balakot", "Oghi", "Darband"] },
+        "tehsilStatus": { "type": "string", "enum": ["unverified", "verified"] },
+        "alternateTehsils": { "type": "array" },
+        "aliases": { "type": "array" },
+        "splitOrigins": { "type": "array" },
+        "availability": { "type": "string", "enum": ["available", "coming_soon"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "tehsil", "tehsilStatus", "alternateTehsils", "aliases", "splitOrigins", "availability", "updatedAt"]
+    },
+    "DriverProfile": {
+      "title": "DriverProfile",
+      "description": "Public non-PII driver verification status and vehicle summary.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "vehicleType": { "type": "string", "enum": ["car", "bike"] },
+        "vehicleModel": { "type": "string", "maxLength": 100 },
+        "vehicleColor": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "displayName", "vehicleType", "vehicleModel", "vehicleColor", "status", "createdAt", "updatedAt"]
+    },
+    "DriverPrivate": {
+      "title": "DriverPrivate",
+      "description": "Private PII vault for driver CNIC, license, phone, and vehicle plate.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "cnic": { "type": "string", "maxLength": 20, "pattern": "^\\d{5}-\\d{7}-\\d$" },
+        "licenseNumber": { "type": "string", "maxLength": 40 },
+        "licenseExpiry": { "type": "string", "maxLength": 20 },
+        "vehiclePlate": { "type": "string", "maxLength": 24 },
+        "documentCount": { "type": "number" },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "fullName", "mobile", "cnic", "licenseNumber", "licenseExpiry", "vehiclePlate", "documentCount", "adminNote", "createdAt", "updatedAt"]
+    },
+    "DriverDocument": {
+      "title": "DriverDocument",
+      "description": "Single compressed verification image stored privately in Firestore under 1MB.",
+      "type": "object",
+      "properties": {
+        "driverUid": { "type": "string", "maxLength": 128 },
+        "docType": { "type": "string", "enum": ["cnic_front", "cnic_back", "license_front", "license_back", "vehicle_reg"] },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 920000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "uploadedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["driverUid", "docType", "mimeType", "dataUrl", "width", "height", "sizeBytes", "uploadedAt"]
+    },
+    "RideRequest": {
+      "title": "RideRequest",
+      "description": "Non-PII ride booking details for car or bike pickup/drop-off.",
+      "type": "object",
+      "properties": {
+        "riderUid": { "type": "string", "maxLength": 128 },
+        "riderName": { "type": "string", "maxLength": 100 },
+        "pickupLabel": { "type": "string", "maxLength": 160 },
+        "pickupAreaId": { "type": "string", "maxLength": 128 },
+        "pickupLandmark": { "type": "string", "maxLength": 200 },
+        "pickupLat": { "type": "number" },
+        "pickupLng": { "type": "number" },
+        "dropoffLabel": { "type": "string", "maxLength": 160 },
+        "dropoffAreaId": { "type": "string", "maxLength": 128 },
+        "dropoffLandmark": { "type": "string", "maxLength": 200 },
+        "dropoffLat": { "type": "number" },
+        "dropoffLng": { "type": "number" },
+        "vehicleType": { "type": "string", "enum": ["car", "bike"] },
+        "rideDate": { "type": "string", "maxLength": 20 },
+        "rideTime": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Completed", "Cancelled"] },
+        "assignedDriverUid": { "type": "string", "maxLength": 128 },
+        "assignedDriverName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["riderUid", "riderName", "pickupLabel", "pickupAreaId", "pickupLandmark", "pickupLat", "pickupLng", "dropoffLabel", "dropoffAreaId", "dropoffLandmark", "dropoffLat", "dropoffLng", "vehicleType", "rideDate", "rideTime", "status", "assignedDriverUid", "assignedDriverName", "createdAt", "updatedAt"]
+    },
+    "RideRequestContact": {
+      "title": "RideRequestContact",
+      "description": "Private mobile number for a ride request, readable only by rider, assigned driver, and admin.",
+      "type": "object",
+      "properties": {
+        "riderUid": { "type": "string", "maxLength": 128 },
+        "riderMobile": { "type": "string", "maxLength": 20 },
+        "assignedDriverUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["riderUid", "riderMobile", "assignedDriverUid", "createdAt"]
+    },
+    "SharedTrip": {
+      "title": "SharedTrip",
+      "description": "Seat-sharing route posted by a verified car owner with 1 to 4 free seats.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerDisplayName": { "type": "string", "maxLength": 100 },
+        "vehicleSummary": { "type": "string", "maxLength": 120 },
+        "originLabel": { "type": "string", "maxLength": 160 },
+        "originAreaId": { "type": "string", "maxLength": 128 },
+        "originLandmark": { "type": "string", "maxLength": 200 },
+        "originLat": { "type": "number" },
+        "originLng": { "type": "number" },
+        "destinationLabel": { "type": "string", "maxLength": 160 },
+        "destinationAreaId": { "type": "string", "maxLength": 128 },
+        "destinationLandmark": { "type": "string", "maxLength": 200 },
+        "destinationLat": { "type": "number" },
+        "destinationLng": { "type": "number" },
+        "departureDate": { "type": "string", "maxLength": 20 },
+        "departureTime": { "type": "string", "maxLength": 20 },
+        "totalSeats": { "type": "number" },
+        "remainingSeats": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerDisplayName", "vehicleSummary", "originLabel", "originAreaId", "originLandmark", "originLat", "originLng", "destinationLabel", "destinationAreaId", "destinationLandmark", "destinationLat", "destinationLng", "departureDate", "departureTime", "totalSeats", "remainingSeats", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "SeatRequest": {
+      "title": "SeatRequest",
+      "description": "Passenger request to join seats in a shared trip.",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string", "maxLength": 128 },
+        "tripOwnerUid": { "type": "string", "maxLength": 128 },
+        "routeSummary": { "type": "string", "maxLength": 240 },
+        "departureDate": { "type": "string", "maxLength": 20 },
+        "departureTime": { "type": "string", "maxLength": 20 },
+        "passengerUid": { "type": "string", "maxLength": 128 },
+        "passengerName": { "type": "string", "maxLength": 100 },
+        "passengerMobile": { "type": "string", "maxLength": 20 },
+        "seatsRequested": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["Pending", "Accepted", "Completed", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tripId", "tripOwnerUid", "routeSummary", "departureDate", "departureTime", "passengerUid", "passengerName", "passengerMobile", "seatsRequested", "note", "status", "createdAt", "updatedAt"]
+    },
+    "AreaNotification": {
+      "title": "AreaNotification",
+      "description": "Notify-me interest record for coming-soon areas in District Mansehra.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "areaId": { "type": "string", "maxLength": 128 },
+        "areaName": { "type": "string", "maxLength": 120 },
+        "tehsil": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "areaId", "areaName", "tehsil", "email", "mobile", "createdAt"]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Contact inquiry or complaint submitted by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "submitterUid": { "type": "string", "maxLength": 128 },
+        "submitterName": { "type": "string", "maxLength": 100 },
+        "submitterEmail": { "type": "string", "maxLength": 160 },
+        "submitterMobile": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["complaint", "safety", "area_request", "general"] },
+        "subject": { "type": "string", "maxLength": 140 },
+        "bookingRef": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["Open", "In Review", "Resolved"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submitterUid", "submitterName", "submitterEmail", "submitterMobile", "category", "subject", "bookingRef", "message", "status", "adminNote", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/adminAllowlist/{adminEmail}": { "schema": { "$ref": "#/entities/AdminAllowlistEntry" }, "description": "Additional admins managed solely by Superadmin tauqeer4779khan@gmail.com." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user account profiles." },
+    "/areas/{areaId}": { "schema": { "$ref": "#/entities/Area" }, "description": "Canonical District Mansehra areas, aliases, and admin overrides/splits." },
+    "/driverProfiles/{driverUid}": { "schema": { "$ref": "#/entities/DriverProfile" }, "description": "Public verification status and non-PII vehicle info." },
+    "/driverPrivate/{driverUid}": { "schema": { "$ref": "#/entities/DriverPrivate" }, "description": "Private CNIC, license, phone, and plate vault." },
+    "/driverDocuments/{docId}": { "schema": { "$ref": "#/entities/DriverDocument" }, "description": "Private compressed verification images (1 image per Firestore doc, < 1MB)." },
+    "/rideRequests/{requestId}": { "schema": { "$ref": "#/entities/RideRequest" }, "description": "Local car/bike ride requests." },
+    "/rideRequestContacts/{requestId}": { "schema": { "$ref": "#/entities/RideRequestContact" }, "description": "Private rider phone numbers isolated from uninvolved drivers." },
+    "/sharedTrips/{tripId}": { "schema": { "$ref": "#/entities/SharedTrip" }, "description": "Shared-seat trips posted by verified drivers." },
+    "/seatRequests/{requestId}": { "schema": { "$ref": "#/entities/SeatRequest" }, "description": "Requests by passengers to join shared trips." },
+    "/areaNotifications/{notifId}": { "schema": { "$ref": "#/entities/AreaNotification" }, "description": "Waitlist requests for Coming soon areas." },
+    "/complaints/{complaintId}": { "schema": { "$ref": "#/entities/Complaint" }, "description": "Complaints and contact messages." }
+  }
+}

@@ -1,0 +1,732 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Auth & Validation Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailStr(email) {
+      return email is string && email.size() >= 5 && email.size() <= 160
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'tauqeer4779khan@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (
+        isVerifiedUser()
+        && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/adminAllowlist/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isVerifiedDriver() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/driverProfiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/driverProfiles/$(request.auth.uid)).data.status == 'verified';
+    }
+
+    function isValidCoordLat(v) {
+      return (v is number) && v >= -90 && v <= 90;
+    }
+
+    function isValidCoordLng(v) {
+      return (v is number) && v >= -180 && v <= 180;
+    }
+
+    function isValidStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 160));
+    }
+
+    function isValidTehsil(t) {
+      return t in ['Mansehra', 'Baffa Pakhal', 'Balakot', 'Oghi', 'Darband'];
+    }
+
+    function isValidStatus(s) {
+      return s in ['Pending', 'Accepted', 'Completed', 'Cancelled'];
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (NO existing() or diff() inside helpers)
+    // -------------------------------------------------------------------------
+    function isValidAdminAllowlist(data) {
+      return data.keys().hasAll(['email', 'displayName', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'addedBy', 'createdAt'])
+        && isValidEmailStr(data.email)
+        && isValidStr(data.displayName, 0, 100)
+        && isValidEmailStr(data.addedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'mobile', 'role', 'language', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'mobile', 'role', 'language', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidStr(data.displayName, 1, 100)
+        && isValidEmailStr(data.email)
+        && isValidStr(data.mobile, 0, 20)
+        && data.role in ['rider', 'driver', 'admin']
+        && data.language in ['en', 'ur']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArea(data) {
+      return data.keys().hasAll(['id', 'name', 'tehsil', 'tehsilStatus', 'alternateTehsils', 'aliases', 'splitOrigins', 'availability', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'tehsil', 'tehsilStatus', 'alternateTehsils', 'aliases', 'splitOrigins', 'availability', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidStr(data.name, 1, 120)
+        && isValidTehsil(data.tehsil)
+        && data.tehsilStatus in ['unverified', 'verified']
+        && isValidStringList(data.alternateTehsils, 5)
+        && isValidStringList(data.aliases, 12)
+        && isValidStringList(data.splitOrigins, 10)
+        && data.availability in ['available', 'coming_soon']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverProfile(data) {
+      return data.keys().hasAll(['driverUid', 'displayName', 'vehicleType', 'vehicleModel', 'vehicleColor', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['driverUid', 'displayName', 'vehicleType', 'vehicleModel', 'vehicleColor', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.driverUid)
+        && isValidStr(data.displayName, 2, 100)
+        && data.vehicleType in ['car', 'bike']
+        && isValidStr(data.vehicleModel, 2, 100)
+        && isValidStr(data.vehicleColor, 2, 40)
+        && data.status in ['pending', 'verified', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverPrivate(data) {
+      return data.keys().hasAll(['driverUid', 'fullName', 'mobile', 'cnic', 'licenseNumber', 'licenseExpiry', 'vehiclePlate', 'documentCount', 'adminNote', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['driverUid', 'fullName', 'mobile', 'cnic', 'licenseNumber', 'licenseExpiry', 'vehiclePlate', 'documentCount', 'adminNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.driverUid)
+        && isValidStr(data.fullName, 2, 100)
+        && isValidStr(data.mobile, 10, 20)
+        && isValidStr(data.cnic, 15, 15)
+        && data.cnic.matches('^\\d{5}-\\d{7}-\\d$')
+        && isValidStr(data.licenseNumber, 4, 40)
+        && isValidStr(data.licenseExpiry, 8, 20)
+        && isValidStr(data.vehiclePlate, 3, 24)
+        && (data.documentCount is number) && data.documentCount >= 0 && data.documentCount <= 10
+        && isValidStr(data.adminNote, 0, 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriverDocument(data) {
+      return data.keys().hasAll(['driverUid', 'docType', 'mimeType', 'dataUrl', 'width', 'height', 'sizeBytes', 'uploadedAt'])
+        && data.keys().hasOnly(['driverUid', 'docType', 'mimeType', 'dataUrl', 'width', 'height', 'sizeBytes', 'uploadedAt'])
+        && isValidId(data.driverUid)
+        && data.docType in ['cnic_front', 'cnic_back', 'license_front', 'license_back', 'vehicle_reg']
+        && data.mimeType in ['image/jpeg', 'image/webp']
+        && isValidStr(data.dataUrl, 100, 920000)
+        && (data.width is number) && data.width > 0 && data.width <= 3000
+        && (data.height is number) && data.height > 0 && data.height <= 3000
+        && (data.sizeBytes is number) && data.sizeBytes > 0 && data.sizeBytes <= 700000
+        && data.uploadedAt is timestamp;
+    }
+
+    function isValidRideRequest(data) {
+      return data.keys().hasAll([
+          'riderUid', 'riderName', 'pickupLabel', 'pickupAreaId', 'pickupLandmark', 'pickupLat', 'pickupLng',
+          'dropoffLabel', 'dropoffAreaId', 'dropoffLandmark', 'dropoffLat', 'dropoffLng',
+          'vehicleType', 'rideDate', 'rideTime', 'status', 'assignedDriverUid', 'assignedDriverName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'riderUid', 'riderName', 'pickupLabel', 'pickupAreaId', 'pickupLandmark', 'pickupLat', 'pickupLng',
+          'dropoffLabel', 'dropoffAreaId', 'dropoffLandmark', 'dropoffLat', 'dropoffLng',
+          'vehicleType', 'rideDate', 'rideTime', 'status', 'assignedDriverUid', 'assignedDriverName',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.riderUid)
+        && isValidStr(data.riderName, 2, 100)
+        && isValidStr(data.pickupLabel, 2, 160)
+        && isValidStr(data.pickupAreaId, 0, 128)
+        && isValidStr(data.pickupLandmark, 0, 200)
+        && isValidCoordLat(data.pickupLat)
+        && isValidCoordLng(data.pickupLng)
+        && isValidStr(data.dropoffLabel, 2, 160)
+        && isValidStr(data.dropoffAreaId, 0, 128)
+        && isValidStr(data.dropoffLandmark, 0, 200)
+        && isValidCoordLat(data.dropoffLat)
+        && isValidCoordLng(data.dropoffLng)
+        && data.vehicleType in ['car', 'bike']
+        && isValidStr(data.rideDate, 8, 20)
+        && isValidStr(data.rideTime, 4, 20)
+        && isValidStatus(data.status)
+        && isValidStr(data.assignedDriverUid, 0, 128)
+        && isValidStr(data.assignedDriverName, 0, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRideRequestContact(data) {
+      return data.keys().hasAll(['riderUid', 'riderMobile', 'assignedDriverUid', 'createdAt'])
+        && data.keys().hasOnly(['riderUid', 'riderMobile', 'assignedDriverUid', 'createdAt'])
+        && isValidId(data.riderUid)
+        && isValidStr(data.riderMobile, 10, 20)
+        && isValidStr(data.assignedDriverUid, 0, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSharedTrip(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'ownerDisplayName', 'vehicleSummary',
+          'originLabel', 'originAreaId', 'originLandmark', 'originLat', 'originLng',
+          'destinationLabel', 'destinationAreaId', 'destinationLandmark', 'destinationLat', 'destinationLng',
+          'departureDate', 'departureTime', 'totalSeats', 'remainingSeats', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'ownerDisplayName', 'vehicleSummary',
+          'originLabel', 'originAreaId', 'originLandmark', 'originLat', 'originLng',
+          'destinationLabel', 'destinationAreaId', 'destinationLandmark', 'destinationLat', 'destinationLng',
+          'departureDate', 'departureTime', 'totalSeats', 'remainingSeats', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidStr(data.ownerDisplayName, 2, 100)
+        && isValidStr(data.vehicleSummary, 2, 120)
+        && isValidStr(data.originLabel, 2, 160)
+        && isValidStr(data.originAreaId, 0, 128)
+        && isValidStr(data.originLandmark, 0, 200)
+        && isValidCoordLat(data.originLat)
+        && isValidCoordLng(data.originLng)
+        && isValidStr(data.destinationLabel, 2, 160)
+        && isValidStr(data.destinationAreaId, 0, 128)
+        && isValidStr(data.destinationLandmark, 0, 200)
+        && isValidCoordLat(data.destinationLat)
+        && isValidCoordLng(data.destinationLng)
+        && isValidStr(data.departureDate, 8, 20)
+        && isValidStr(data.departureTime, 4, 20)
+        && (data.totalSeats is number) && data.totalSeats >= 1 && data.totalSeats <= 4
+        && (data.remainingSeats is number) && data.remainingSeats >= 0 && data.remainingSeats <= data.totalSeats
+        && isValidStr(data.notes, 0, 300)
+        && isValidStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeatRequest(data) {
+      return data.keys().hasAll([
+          'tripId', 'tripOwnerUid', 'routeSummary', 'departureDate', 'departureTime',
+          'passengerUid', 'passengerName', 'passengerMobile', 'seatsRequested', 'note',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tripId', 'tripOwnerUid', 'routeSummary', 'departureDate', 'departureTime',
+          'passengerUid', 'passengerName', 'passengerMobile', 'seatsRequested', 'note',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.tripId)
+        && isValidId(data.tripOwnerUid)
+        && isValidStr(data.routeSummary, 3, 240)
+        && isValidStr(data.departureDate, 8, 20)
+        && isValidStr(data.departureTime, 4, 20)
+        && isValidId(data.passengerUid)
+        && isValidStr(data.passengerName, 2, 100)
+        && isValidStr(data.passengerMobile, 10, 20)
+        && (data.seatsRequested is number) && data.seatsRequested >= 1 && data.seatsRequested <= 4
+        && isValidStr(data.note, 0, 240)
+        && isValidStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAreaNotification(data) {
+      return data.keys().hasAll(['uid', 'areaId', 'areaName', 'tehsil', 'email', 'mobile', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'areaId', 'areaName', 'tehsil', 'email', 'mobile', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidId(data.areaId)
+        && isValidStr(data.areaName, 1, 120)
+        && isValidStr(data.tehsil, 1, 40)
+        && isValidStr(data.email, 0, 160)
+        && isValidStr(data.mobile, 0, 20)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+          'submitterUid', 'submitterName', 'submitterEmail', 'submitterMobile',
+          'category', 'subject', 'bookingRef', 'message', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'submitterUid', 'submitterName', 'submitterEmail', 'submitterMobile',
+          'category', 'subject', 'bookingRef', 'message', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.submitterUid)
+        && isValidStr(data.submitterName, 2, 100)
+        && isValidEmailStr(data.submitterEmail)
+        && isValidStr(data.submitterMobile, 0, 20)
+        && data.category in ['complaint', 'safety', 'area_request', 'general']
+        && isValidStr(data.subject, 3, 140)
+        && isValidStr(data.bookingRef, 0, 80)
+        && isValidStr(data.message, 5, 1500)
+        && data.status in ['Open', 'In Review', 'Resolved']
+        && isValidStr(data.adminNote, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Admin Allowlist (ONLY Superadmin tauqeer4779khan@gmail.com writes)
+    // -------------------------------------------------------------------------
+    match /adminAllowlist/{adminEmail} {
+      allow get: if isAdmin() || (
+        isVerifiedUser()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == adminEmail
+      );
+      allow list: if isAdmin();
+      allow create: if isSuperAdmin()
+        && isValidEmailStr(adminEmail)
+        && isValidAdminAllowlist(incoming())
+        && incoming().email.lower() == adminEmail
+        && incoming().addedBy.lower() == 'tauqeer4779khan@gmail.com'
+        && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidEmailStr(adminEmail)
+        && isValidAdminAllowlist(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSuperAdmin()
+        && isValidEmailStr(adminEmail)
+        && adminEmail != 'tauqeer4779khan@gmail.com';
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. User Profiles (PII protected: owner or admin only)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().role == 'rider'
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mobile', 'language', 'updatedAt']))
+          || (isAdmin() && incoming().role != 'admin' && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mobile', 'language', 'role', 'updatedAt']))
+          || (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mobile', 'language', 'role', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Areas Directory (Public read, Admin write/split/verify)
+    // -------------------------------------------------------------------------
+    match /areas/{areaId} {
+      allow get: if isValidId(areaId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(areaId)
+        && isValidArea(incoming())
+        && incoming().id == areaId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(areaId)
+        && isValidArea(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(areaId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Driver Public Profiles (Zero PII)
+    // -------------------------------------------------------------------------
+    match /driverProfiles/{driverUid} {
+      allow get: if isValidId(driverUid) && (
+        resource.data.status == 'verified'
+        || isOwner(driverUid)
+        || isAdmin()
+      );
+      allow list: if resource.data.status == 'verified'
+        || isAdmin()
+        || (isVerifiedUser() && resource.data.driverUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(driverUid)
+        && isOwner(driverUid)
+        && isValidDriverProfile(incoming())
+        && incoming().driverUid == driverUid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(driverUid)
+        && isValidDriverProfile(incoming())
+        && incoming().driverUid == existing().driverUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(driverUid)
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'vehicleType', 'vehicleModel', 'vehicleColor', 'status', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'displayName', 'vehicleType', 'vehicleModel', 'vehicleColor', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(driverUid);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Driver Private Vault (CNIC, License, Phone, Plate - Owner & Admin ONLY)
+    // -------------------------------------------------------------------------
+    match /driverPrivate/{driverUid} {
+      allow get: if isValidId(driverUid) && (isOwner(driverUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(driverUid)
+        && isOwner(driverUid)
+        && isValidDriverPrivate(incoming())
+        && incoming().driverUid == driverUid
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(driverUid)
+        && isValidDriverPrivate(incoming())
+        && incoming().driverUid == existing().driverUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(driverUid)
+            && incoming().adminNote == existing().adminNote
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'cnic', 'licenseNumber', 'licenseExpiry', 'vehiclePlate', 'documentCount', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['adminNote', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(driverUid);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Driver Private Documents (1 compressed image per doc, < 1MB)
+    // -------------------------------------------------------------------------
+    match /driverDocuments/{docId} {
+      allow get: if isValidId(docId) && (
+        isAdmin()
+        || (isVerifiedUser() && resource.data.driverUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.driverUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidDriverDocument(incoming())
+        && incoming().driverUid == request.auth.uid
+        && incoming().uploadedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidDriverDocument(incoming())
+        && incoming().driverUid == existing().driverUid
+        && incoming().docType == existing().docType
+        && incoming().uploadedAt == request.time
+        && (existing().driverUid == request.auth.uid || isAdmin());
+      allow delete: if isVerifiedUser()
+        && isValidId(docId)
+        && (existing().driverUid == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Ride Requests (Non-PII route/status; mobile isolated below)
+    // -------------------------------------------------------------------------
+    match /rideRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin()
+        || (isVerifiedUser() && (
+          resource.data.riderUid == request.auth.uid
+          || resource.data.assignedDriverUid == request.auth.uid
+          || (resource.data.status == 'Pending' && isVerifiedDriver())
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.riderUid == request.auth.uid
+          || resource.data.assignedDriverUid == request.auth.uid
+          || (resource.data.status == 'Pending' && isVerifiedDriver())
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidRideRequest(incoming())
+        && incoming().riderUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().assignedDriverUid == ''
+        && incoming().assignedDriverName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidRideRequest(incoming())
+        && incoming().riderUid == existing().riderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedDriverUid', 'assignedDriverName', 'updatedAt']))
+          || (
+            existing().status != 'Completed'
+            && existing().status != 'Cancelled'
+            && (
+              (existing().riderUid == request.auth.uid
+                && incoming().status == 'Cancelled'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+              || (existing().status == 'Pending'
+                && isVerifiedDriver()
+                && incoming().status == 'Accepted'
+                && incoming().assignedDriverUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedDriverUid', 'assignedDriverName', 'updatedAt']))
+              || (existing().status == 'Accepted'
+                && existing().assignedDriverUid == request.auth.uid
+                && incoming().status in ['Completed', 'Cancelled']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Ride Request Contacts (Private phone numbers)
+    // -------------------------------------------------------------------------
+    match /rideRequestContacts/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin()
+        || (isVerifiedUser() && (
+          resource.data.riderUid == request.auth.uid
+          || resource.data.assignedDriverUid == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.riderUid == request.auth.uid
+          || resource.data.assignedDriverUid == request.auth.uid
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidRideRequestContact(incoming())
+        && incoming().riderUid == request.auth.uid
+        && incoming().assignedDriverUid == ''
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidRideRequestContact(incoming())
+        && incoming().riderUid == existing().riderUid
+        && incoming().riderMobile == existing().riderMobile
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (
+            isVerifiedDriver()
+            && existing().assignedDriverUid == ''
+            && incoming().assignedDriverUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/rideRequests/$(requestId)).data.assignedDriverUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['assignedDriverUid'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Shared Trips (Public browse when active; only verified drivers post)
+    // -------------------------------------------------------------------------
+    match /sharedTrips/{tripId} {
+      allow get: if isValidId(tripId) && (
+        resource.data.status in ['Pending', 'Accepted']
+        || isAdmin()
+        || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid)
+      );
+      allow list: if resource.data.status in ['Pending', 'Accepted']
+        || isAdmin()
+        || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(tripId)
+        && isValidSharedTrip(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && isVerifiedDriver()
+        && incoming().status == 'Pending'
+        && incoming().remainingSeats == incoming().totalSeats
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(tripId)
+        && isValidSharedTrip(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().totalSeats == existing().totalSeats
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['remainingSeats', 'status', 'updatedAt']))
+          || (
+            existing().status != 'Completed'
+            && existing().status != 'Cancelled'
+            && existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['remainingSeats', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(tripId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Seat Requests (Private to passenger, trip owner, and admin)
+    // -------------------------------------------------------------------------
+    match /seatRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin()
+        || (isVerifiedUser() && (
+          resource.data.passengerUid == request.auth.uid
+          || resource.data.tripOwnerUid == request.auth.uid
+        ))
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && (
+          resource.data.passengerUid == request.auth.uid
+          || resource.data.tripOwnerUid == request.auth.uid
+        )
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidSeatRequest(incoming())
+        && incoming().passengerUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sharedTrips/$(incoming().tripId))
+        && get(/databases/$(database)/documents/sharedTrips/$(incoming().tripId)).data.ownerUid == incoming().tripOwnerUid
+        && get(/databases/$(database)/documents/sharedTrips/$(incoming().tripId)).data.ownerUid != request.auth.uid
+        && get(/databases/$(database)/documents/sharedTrips/$(incoming().tripId)).data.status in ['Pending', 'Accepted']
+        && get(/databases/$(database)/documents/sharedTrips/$(incoming().tripId)).data.remainingSeats >= incoming().seatsRequested;
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidSeatRequest(incoming())
+        && incoming().tripId == existing().tripId
+        && incoming().tripOwnerUid == existing().tripOwnerUid
+        && incoming().passengerUid == existing().passengerUid
+        && incoming().seatsRequested == existing().seatsRequested
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            existing().status != 'Completed'
+            && existing().status != 'Cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              (existing().passengerUid == request.auth.uid && incoming().status in ['Cancelled', 'Completed'])
+              || (existing().tripOwnerUid == request.auth.uid && (
+                (existing().status == 'Pending' && incoming().status in ['Accepted', 'Cancelled'])
+                || (existing().status == 'Accepted' && incoming().status in ['Completed', 'Cancelled'])
+              ))
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Area Waitlist / Notify Me
+    // -------------------------------------------------------------------------
+    match /areaNotifications/{notifId} {
+      allow get: if isValidId(notifId) && (
+        isAdmin()
+        || (isVerifiedUser() && resource.data.uid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.uid == request.auth.uid
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidAreaNotification(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isValidId(notifId) && (
+        isAdmin()
+        || (isVerifiedUser() && existing().uid == request.auth.uid)
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Complaints & Contact Inquiries
+    // -------------------------------------------------------------------------
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && (
+        isAdmin()
+        || (isVerifiedUser() && resource.data.submitterUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.submitterUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && incoming().submitterUid == request.auth.uid
+        && incoming().status == 'Open'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(complaintId)
+        && isValidComplaint(incoming())
+        && incoming().submitterUid == existing().submitterUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(complaintId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "BARQ",
+  "description": "Smart Local Ride Service — Share a car. Share the fare. Local ride booking and seat sharing launching in Mansehra city and expanding across Pakistan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
